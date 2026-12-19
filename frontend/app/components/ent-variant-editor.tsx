@@ -10,9 +10,11 @@ import LatexText from '@/components/latex-text'
 
 type Option = { text: string; is_correct: boolean }
 type Pair = { left_text: string; correct_option_position: number | null; right_text?: string }
-type Question = { id: number; subject: string; position: number; prompt: string; question_type: string; difficulty: string | null; image_url: string; image_file_id: number | null; image_placement: 'before' | 'after' | 'marker'; image_width: number; image_alt: string; context_mode: 'shared' | 'addendum' | 'override'; context_override: string; explanation: string; context_text: string; options: Option[]; matching_pairs: Pair[] }
+type Question = { id: number; subject: string; position: number; prompt: string; question_type: string; difficulty: string | null; topic_code: string | null; image_url: string; image_file_id: number | null; image_placement: 'before' | 'after' | 'marker'; image_width: number; image_alt: string; context_mode: 'shared' | 'addendum' | 'override'; context_override: string; explanation: string; context_text: string; options: Option[]; matching_pairs: Pair[] }
+type TopicOption = { code: string; label: string; order: number }
 type EditorData = {
   items: Question[]; rules: Record<string, SubjectRule>;
+  topics: Record<string, TopicOption[]>;
   contexts: { subject: string; start_position: number; content: string }[];
   validation: { ready: boolean; issues: { subject: string; position: number | null; message: string }[]; question_count: number; max_score: number; duration_seconds: number }
   variant: { exam_mode: 'full' | 'single'; single_subject: string | null }
@@ -86,7 +88,7 @@ export default function VariantEditor({ variantId, variants, onSelectVariant, on
           return <button key={s.position} onClick={() => navigate(() => setPosition(s.position), false)} title={`${s.number}. ${TYPE_NAMES[s.question_type]}${invalid ? ' · Тексеру қажет' : ''}`} aria-pressed={position === s.position}
             className={cx('h-11 min-w-11 rounded-xl border px-2 text-sm font-bold', position === s.position ? 'border-primary bg-primary text-primary-foreground' : invalid && exists ? 'border-warning bg-warning/10' : exists ? 'border-success bg-success/10' : 'border-border bg-surface')}>{s.number}</button>
         })}</div>
-        {slot && <QuestionEditor key={`${variantId}-${subject}-${position}-${question?.id ?? 'new'}`} variantId={variantId!} subject={subject} slot={slot} question={question} contextReady={contextReady} onSaved={refresh} onDirty={setDirty} />}
+        {slot && <QuestionEditor key={`${variantId}-${subject}-${position}-${question?.id ?? 'new'}`} variantId={variantId!} subject={subject} slot={slot} question={question} topics={data.topics?.[subject] ?? []} contextReady={contextReady} onSaved={refresh} onDirty={setDirty} />}
         {question && <Button variant="danger-ghost" onClick={() => { setActionError(''); setPendingDelete(question) }}>Осы сұрақты жою</Button>}
       </>}
       {extras.length > 0 && <Card className="space-y-3 p-5"><h3 className="font-semibold">Құрылымнан тыс ескі сұрақтар</h3><p className="text-sm text-muted">Мәтіндер сақталған. Қажетті мазмұнды тиісті орынға көшіріп, содан кейін артық сұрақты жойыңыз.</p>{extras.map(q => <details key={q.id}><summary>{SUBJECT_NAMES[q.subject] || q.subject} №{q.position + 1} · ID {q.id}</summary><p className="whitespace-pre-wrap py-3">{q.prompt}</p><pre className="overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(q, null, 2)}</pre><Button variant="danger-ghost" onClick={() => { setActionError(''); setPendingDelete(q) }}>Артық сұрақты жою</Button></details>)}</Card>}
@@ -114,9 +116,10 @@ function ContextEditor({ block, variantId, subject, initial, onSaved, onDirty }:
   </Card>
 }
 
-function QuestionEditor({ variantId, subject, slot, question, contextReady, onSaved, onDirty }: { variantId: number; subject: string; slot: Slot; question?: Question; contextReady: boolean; onSaved: () => Promise<void>; onDirty: (value: boolean) => void }) {
+function QuestionEditor({ variantId, subject, slot, question, topics, contextReady, onSaved, onDirty }: { variantId: number; subject: string; slot: Slot; question?: Question; topics: TopicOption[]; contextReady: boolean; onSaved: () => Promise<void>; onDirty: (value: boolean) => void }) {
   const [prompt, setPrompt] = useState(question?.prompt ?? '')
   const [difficulty, setDifficulty] = useState(question?.difficulty ?? '')
+  const [topicCode, setTopicCode] = useState(question?.topic_code ?? '')
   const [imageFileId, setImageFileId] = useState<number | null>(question?.image_file_id ?? null)
   const [legacyImageUrl, setLegacyImageUrl] = useState(question?.image_url ?? '')
   const [imagePlacement, setImagePlacement] = useState<'before' | 'after' | 'marker'>(question?.image_placement ?? 'after')
@@ -173,7 +176,7 @@ function QuestionEditor({ variantId, subject, slot, question, contextReady, onSa
   async function save(e: FormEvent) {
     e.preventDefault(); setBusy(true); setMessage(''); setSaved(false)
     try {
-      await api('/ent-trial/admin/questions', { method: 'POST', body: { variant_id: variantId, subject, position: slot.position, question_type: slot.question_type, prompt, difficulty, image_url: legacyImageUrl, image_file_id: imageFileId, image_placement: imagePlacement, image_width: imageWidth, image_alt: imageAlt, context_mode: slot.context_start === null ? 'shared' : contextMode, context_override: slot.context_start === null ? '' : contextOverride, explanation, options, matching_pairs: slot.question_type === 'matching' ? pairs : [] } })
+      await api('/ent-trial/admin/questions', { method: 'POST', body: { variant_id: variantId, subject, position: slot.position, question_type: slot.question_type, prompt, difficulty, topic_code: topicCode || null, image_url: legacyImageUrl, image_file_id: imageFileId, image_placement: imagePlacement, image_width: imageWidth, image_alt: imageAlt, context_mode: slot.context_start === null ? 'shared' : contextMode, context_override: slot.context_start === null ? '' : contextOverride, explanation, options, matching_pairs: slot.question_type === 'matching' ? pairs : [] } })
       onDirty(false); setSaved(true); await onSaved()
     } catch (err) { setMessage((err as Error).message) } finally { setBusy(false) }
   }
@@ -220,6 +223,7 @@ function QuestionEditor({ variantId, subject, slot, question, contextReady, onSa
         <label className="block space-y-2"><span className="text-sm">Сурет сипаттамасы</span><input className={inputClass} maxLength={500} value={imageAlt} onChange={e => setImageAlt(e.target.value)} placeholder="Мысалы: функция графигі" /></label>
         <Button type="button" variant="danger-ghost" onClick={() => { if (!confirm('Суретті сұрақтан алып тастағыңыз келе ме?')) return; setImageFileId(null); setLegacyImageUrl(''); setImagePlacement('after'); setPrompt(v => v.replace('{{image}}', '')); onDirty(true) }}>Суретті сұрақтан алып тастау</Button></>}
     </Card>
+    {topics.length > 0 && <label className="block space-y-2"><span>Тема по спецификации ЕНТ</span><select required className={inputClass} value={topicCode} onChange={e => setTopicCode(e.target.value)}><option value="">Выберите тему</option>{topics.map(topic => <option key={topic.code} value={topic.code}>{topic.label}</option>)}</select><span className="text-xs text-muted">Разметьте вопрос по основному проверяемому навыку. Старые попытки сохранят прежнюю классификацию.</span></label>}
     <label className="block space-y-2"><span>Күрделілік деңгейі</span><select required className={inputClass} value={difficulty} onChange={e => setDifficulty(e.target.value)}><option value="">Деңгейді таңдаңыз</option><option value="A">A · базалық</option><option value="B">B · орташа</option><option value="C">C · жоғары</option></select></label>
     <fieldset className="space-y-3"><legend className="mb-2 font-semibold">{slot.option_count} жауап нұсқасы{slot.question_type === 'matching' ? ' · дұрыс сәйкестіктер төменде таңдалады' : ' · дұрысын белгілеңіз'}</legend>
       {options.map((o, i) => <div key={i} className="flex items-center gap-3">

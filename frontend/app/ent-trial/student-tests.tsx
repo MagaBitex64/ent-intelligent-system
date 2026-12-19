@@ -80,7 +80,7 @@ export function useStudentTestStart() {
 
 export default function StudentTests({ accesses, rules, error, onStart }: { accesses: StudentTestAccess[]; rules?: Rules; error?: boolean; onStart: (id: number) => Promise<void> }) {
   return <div className={styles.page}>
-    <header className={styles.banner}><div><p className={styles.eyebrow}>ДАЙЫНДЫҚ</p><h1>Сынақ ҰБТ</h1><p>Тағайындалған сынақтарды өтіп, біліміңізді тексеріңіз және нәтижелеріңізді бақылаңыз.</p></div><ExamArt className={styles.bannerArt} /></header>
+    <header className={styles.banner}><div><p className={styles.eyebrow}>ДАЙЫНДЫҚ</p><h1>Сынақ ҰБТ</h1><p>Тағайындалған сынақтарды өтіп, нәтижелеріңізді бақылаңыз.</p><div className="mt-4 flex flex-wrap gap-2"><Button asChild variant="secondary" size="sm"><Link href="/ent-trial/analytics">Аналитика по темам математики и информатики</Link></Button><Button asChild variant="secondary" size="sm"><Link href="/ent-trial/study-log">Журнал подготовки</Link></Button><Button asChild variant="secondary" size="sm"><Link href="/ent-trial/official-results">Официальные результаты</Link></Button></div></div><ExamArt className={styles.bannerArt} /></header>
     <section aria-label="Тағайындалған сынақтар">
       {error ? <ErrorState message="Сынақтарды жүктеу мүмкін болмады." /> : !accesses.length ? <EmptyState icon={<ClipboardList size={28} />} title="Сынақ тестер жоқ" hint="Әзірге тағайындалған тестер жоқ." /> : <div className={styles.testGrid}>{accesses.map((access, index) => <StudentTestCard key={access.id} access={access} rules={rules} onStart={onStart} index={index} />)}</div>}
     </section>

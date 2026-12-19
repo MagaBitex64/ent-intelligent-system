@@ -7,8 +7,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from core.access import ensure_course_owner
+from core.config import ENT_RESEARCH_CONSENT_VERSION, ENT_RESEARCH_PSEUDONYM_SECRET, ent_research_consent_settings
+from core.ent_dataset import FEATURE_VERSION, KAZAKHSTAN_TIME, build_official_result_features
 from core.db import get_pool
 from core.ent_review import answer_review
+from core.ent_topics import TOPIC_TAXONOMY, public_taxonomy, topic_is_valid
 from core.deps import get_current_user, require_admin, require_student, require_teacher
 from core.ent_rules import (COMBINATIONS, DURATION_SECONDS, RULES_VERSION, SUBJECT_LABELS,
                             blueprint, blueprint_metrics, question_issues, score_question,
@@ -42,6 +45,7 @@ class QuestionIn(BaseModel):
     prompt: str = Field(max_length=10000)
     question_type: Literal["single_choice", "context", "matching", "multi_choice"]
     difficulty: Literal["A", "B", "C"]
+    topic_code: str | None = Field(default=None, max_length=80)
     image_url: str = Field(default="", max_length=2000, pattern=r"^(https?://[^\s]+|/[^/\s][^\s]*|)$")
     image_file_id: int | None = None
     image_placement: Literal["before", "after", "marker"] = "after"
@@ -93,6 +97,35 @@ class AnswerIn(BaseModel):
 class AnswersIn(BaseModel):
     answers: list[AnswerIn] = Field(default_factory=list, max_length=200)
     revision: int = Field(ge=0)
+
+
+class StudySessionIn(BaseModel):
+    subject: Literal["mathematics", "informatics"]
+    topic_code: str = Field(min_length=1, max_length=80)
+    method: Literal["retrieval_practice", "spaced_practice", "worked_examples", "video_lesson", "reading_notes", "mixed_practice", "other"]
+    active_minutes: int = Field(ge=1, le=600)
+    studied_on: dt.date
+    material: str = Field(default="", max_length=300)
+
+
+class StudyFollowupIn(BaseModel):
+    question_count: int = Field(ge=1, le=300)
+    correct_count: int = Field(ge=0, le=300)
+    unseen_questions: bool = False
+    recorded_on: dt.date
+
+
+class ResearchConsentIn(BaseModel):
+    collection_confirmed: bool
+    research_opt_in: bool = False
+    acting_as: Literal["student", "legal_representative"]
+    representative_name: str = Field(default="", max_length=160)
+
+
+class OfficialResultIn(BaseModel):
+    sitting_date: dt.date
+    mathematics_score: int = Field(ge=0, le=50)
+    informatics_score: int = Field(ge=0, le=50)
 
 
 class ProctorActivateIn(BaseModel):
@@ -401,7 +434,7 @@ async def get_variant_questions(variant_id: int, user: dict = Depends(require_te
     async with pool.acquire() as conn, conn.transaction(isolation="repeatable_read", readonly=True):
         v = await managed_variant_or_404(conn, variant_id, user)
         qs, contexts, validation = await content(conn, v)
-    return {"items": qs, "contexts": contexts, "rules": rules_for_variant(v), "validation": validation,
+    return {"items": qs, "contexts": contexts, "rules": rules_for_variant(v), "topics": public_taxonomy(), "validation": validation,
             "variant": dict(v)}
 
 
@@ -427,6 +460,9 @@ async def save_ent_question(data: QuestionIn, user: dict = Depends(require_teach
         slots = rules.get(data.subject, {}).get("slots", [])
         if data.position >= len(slots):
             raise HTTPException(422, "Пән немесе сұрақ нөмірі ҰБТ құрылымына сәйкес емес")
+        if data.topic_code is not None and not topic_is_valid(data.subject, data.topic_code):
+            raise HTTPException(422, "Сұрақ тақырыбы пәнге сәйкес емес")
+        topic_code = data.topic_code if data.subject in TOPIC_TAXONOMY else None
         errors = question_issues(data.model_dump(), slots[data.position])
         context_start = slots[data.position]["context_start"]
         if context_start is not None:
@@ -451,17 +487,19 @@ async def save_ent_question(data: QuestionIn, user: dict = Depends(require_teach
         if ids:
             qid = ids[0]["id"]
             await conn.execute("""UPDATE ent_questions SET prompt=$2,question_type=$3,image_url=$4,explanation=$5,max_points=$6,difficulty=$7,
-                image_file_id=$8,image_placement=$9,image_width=$10,image_alt=$11,context_mode=$12,context_override=$13 WHERE id=$1""",
+                image_file_id=$8,image_placement=$9,image_width=$10,image_alt=$11,context_mode=$12,context_override=$13,topic_code=$14 WHERE id=$1""",
                 qid, data.prompt, data.question_type, data.image_url, data.explanation, slots[data.position]["max_points"], data.difficulty,
-                data.image_file_id, data.image_placement, data.image_width, data.image_alt, data.context_mode, data.context_override)
+                data.image_file_id, data.image_placement, data.image_width, data.image_alt, data.context_mode, data.context_override,
+                topic_code)
             await conn.execute("DELETE FROM ent_options WHERE question_id=$1", qid)
             await conn.execute("DELETE FROM ent_matching_pairs WHERE question_id=$1", qid)
         else:
             qid = await conn.fetchval("""INSERT INTO ent_questions(variant_id,subject,position,prompt,question_type,image_url,explanation,max_points,difficulty,
-                image_file_id,image_placement,image_width,image_alt,context_mode,context_override)
-                VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id""", data.variant_id, data.subject,
+                image_file_id,image_placement,image_width,image_alt,context_mode,context_override,topic_code)
+                VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id""", data.variant_id, data.subject,
                 data.position, data.prompt, data.question_type, data.image_url, data.explanation, slots[data.position]["max_points"], data.difficulty,
-                data.image_file_id, data.image_placement, data.image_width, data.image_alt, data.context_mode, data.context_override)
+                data.image_file_id, data.image_placement, data.image_width, data.image_alt, data.context_mode, data.context_override,
+                topic_code)
         for i, o in enumerate(data.options):
             await conn.execute("INSERT INTO ent_options(question_id,text,is_correct,position) VALUES($1,$2,$3,$4)", qid, o.text.strip(), o.is_correct if data.question_type != "matching" else False, i)
         if data.question_type == "matching":
@@ -1000,6 +1038,431 @@ def public_attempt(attempt):
             "scores": {"kaz_history": float(attempt["kaz_history_score"]), "reading": float(attempt["reading_score"]),
                        "math_literacy": float(attempt["math_score"]), "subject1": float(attempt["subject1_score"]),
                        "subject2": float(attempt["subject2_score"]), "total": float(attempt["total_score"])}, "questions": grouped}
+
+
+@router.get("/my-topic-analytics")
+async def get_my_topic_analytics(user: dict = Depends(require_student)):
+    """Observed topic results from this student's completed full infmat mocks."""
+    pool = await get_pool()
+    rows = await pool.fetch("""SELECT id,submitted_at,snapshot,responses,question_scores,
+        scores_by_subject,subject1_score,subject2_score,combination
+        FROM ent_trial_attempts
+        WHERE student_id=$1 AND status='submitted' AND combination='infmat'
+          AND snapshot IS NOT NULL
+          AND COALESCE(snapshot->>'exam_mode','full')='full'
+          AND EXISTS(SELECT 1 FROM ent_variants v
+                     WHERE v.id=ent_trial_attempts.variant_id AND v.is_synthetic=FALSE)
+        ORDER BY submitted_at,id""", user["id"])
+
+    subjects = ("mathematics", "informatics")
+    totals = {subject: {"earned": 0.0, "possible": 0.0, "tagged_questions": 0,
+                        "all_questions": 0, "untagged_questions": 0,
+                        "topics": {code: {"earned": 0.0, "possible": 0.0,
+                                          "question_exposures": 0, "attempt_ids": set()}
+                                   for code, _ in TOPIC_TAXONOMY[subject]}}
+              for subject in subjects}
+    attempt_ids = set()
+    score_history = {subject: [] for subject in subjects}
+
+    for row in rows:
+        attempt = dict(row)
+        snapshot = decoded(attempt.get("snapshot")) or {}
+        if not isinstance(snapshot, dict):
+            continue
+        attempt_ids.add(attempt["id"])
+        attempt_scores = decoded(attempt.get("scores_by_subject")) or {}
+        if not isinstance(attempt_scores, dict) or not attempt_scores:
+            profile_subjects = COMBINATIONS.get(attempt.get("combination"), [])
+            attempt_scores = {
+                profile_subjects[0]: float(attempt.get("subject1_score") or 0),
+                profile_subjects[1]: float(attempt.get("subject2_score") or 0),
+            } if len(profile_subjects) == 2 else {}
+        for subject in subjects:
+            if subject in attempt_scores:
+                score_history[subject].append({
+                    "attempt_id": attempt["id"],
+                    "submitted_at": attempt.get("submitted_at"),
+                    "score": float(attempt_scores[subject]),
+                })
+        ledger = decoded(attempt.get("question_scores")) or {}
+        points_by_question = ledger.get("points", {}) if isinstance(ledger, dict) else {}
+        if not isinstance(points_by_question, dict):
+            points_by_question = {}
+
+        for question in snapshot.get("questions", []):
+            subject = question.get("subject")
+            if subject not in totals:
+                continue
+            subject_stats = totals[subject]
+            subject_stats["all_questions"] += 1
+            question_id = str(question.get("question_id", ""))
+            result = points_by_question.get(question_id)
+            if isinstance(result, dict) and result.get("awarded") is not None and result.get("maximum") is not None:
+                earned, possible = float(result["awarded"]), float(result["maximum"])
+            elif question.get("legacy_points_earned") is not None and question.get("max_points") is not None:
+                earned, possible = float(question["legacy_points_earned"]), float(question["max_points"])
+            else:
+                # Historical snapshots without a score ledger are not guessed.
+                continue
+
+            topic_code = question.get("topic_code")
+            if not topic_is_valid(subject, topic_code):
+                subject_stats["untagged_questions"] += 1
+                continue
+
+            subject_stats["tagged_questions"] += 1
+            subject_stats["earned"] += earned
+            subject_stats["possible"] += possible
+            topic_stats = subject_stats["topics"][topic_code]
+            topic_stats["earned"] += earned
+            topic_stats["possible"] += possible
+            topic_stats["question_exposures"] += 1
+            topic_stats["attempt_ids"].add(attempt["id"])
+
+    result_subjects = []
+    for subject in subjects:
+        summary = totals[subject]
+        topic_rows = []
+        for order, (code, label) in enumerate(TOPIC_TAXONOMY[subject], start=1):
+            stats = summary["topics"][code]
+            topic_rows.append({
+                "code": code, "label": label, "order": order,
+                "earned_points": round(stats["earned"], 2),
+                "possible_points": round(stats["possible"], 2),
+                "observed_percentage": round(stats["earned"] / stats["possible"] * 100, 1)
+                    if stats["possible"] else None,
+                "question_exposures": stats["question_exposures"],
+                "attempts_with_data": len(stats["attempt_ids"]),
+            })
+        result_subjects.append({
+            "subject": subject, "label": SUBJECT_LABELS[subject],
+            "earned_points": round(summary["earned"], 2),
+            "possible_points": round(summary["possible"], 2),
+            "observed_percentage": round(summary["earned"] / summary["possible"] * 100, 1)
+                if summary["possible"] else None,
+            "tagged_questions": summary["tagged_questions"],
+            "all_questions": summary["all_questions"],
+            "untagged_questions": summary["untagged_questions"],
+            "tag_coverage_percentage": round(summary["tagged_questions"] / summary["all_questions"] * 100, 1)
+                if summary["all_questions"] else 0,
+            "topics": topic_rows,
+        })
+
+    latest_scores = {}
+    recent_ranges = {}
+    for subject in subjects:
+        history = score_history[subject]
+        latest = history[-1] if history else None
+        recent = [item["score"] for item in history[-3:]]
+        latest_scores[subject] = round(latest["score"], 1) if latest else None
+        recent_ranges[subject] = {
+            "mock_count": len(recent),
+            "minimum": round(min(recent), 1) if recent else None,
+            "maximum": round(max(recent), 1) if recent else None,
+        }
+
+    return {
+        "scope": {"combination": "infmat", "subjects": list(subjects), "max_score": 100},
+        "completed_full_attempts": len(attempt_ids),
+        "forecast_baseline": {
+            "method": "latest_full_mock",
+            "subject_scores": latest_scores,
+            "total_score": round(sum(value for value in latest_scores.values() if value is not None), 1)
+                if any(value is not None for value in latest_scores.values()) else None,
+            "recent_three_mock_ranges": recent_ranges,
+            "official_outcome_calibrated": False,
+            "interpretation": "Базовая оценка равна результату последнего полного пробника. Это ориентир по пробнику, а не проверенный прогноз официального ЕНТ.",
+        },
+        "subjects": result_subjects,
+        "interpretation": "Фактическая точность по размеченным вопросам завершённых пробников; это не прогноз официального ЕНТ.",
+        "taxonomy": public_taxonomy(),
+    }
+
+
+@router.get("/my-study-sessions")
+async def get_my_study_sessions(user: dict = Depends(require_student)):
+    """Return the student's own manually recorded preparation and follow-ups."""
+    pool = await get_pool()
+    summary = await pool.fetchrow("""SELECT COUNT(*)::int AS session_count,
+        COALESCE(SUM(active_minutes),0)::int AS active_minutes
+        FROM ent_study_sessions WHERE student_id=$1""", user["id"])
+    sessions = await pool.fetch("""SELECT id,subject,topic_code,method,active_minutes,
+        studied_on,material,created_at FROM ent_study_sessions
+        WHERE student_id=$1 ORDER BY studied_on DESC,id DESC LIMIT 100""", user["id"])
+    ids = [session["id"] for session in sessions]
+    followups = await pool.fetch("""SELECT f.id,f.session_id,f.question_count,f.correct_count,
+        f.unseen_questions,f.recorded_on,f.created_at
+        FROM ent_study_followups f JOIN ent_study_sessions s ON s.id=f.session_id
+        WHERE s.student_id=$1 AND f.session_id=ANY($2::bigint[])
+        ORDER BY f.recorded_on,f.id""", user["id"], ids)
+    by_session = {session_id: [] for session_id in ids}
+    for followup in followups:
+        by_session[followup["session_id"]].append(dict(followup))
+    return {
+        "summary": dict(summary),
+        "sessions": [{**dict(session), "followups": by_session[session["id"]]} for session in sessions],
+        "methods": [
+            {"code": "retrieval_practice", "label": "Активное вспоминание / решение без подсказок"},
+            {"code": "spaced_practice", "label": "Повторение с интервалами"},
+            {"code": "worked_examples", "label": "Разбор примеров с самостоятельным решением"},
+            {"code": "video_lesson", "label": "Видеоурок"},
+            {"code": "reading_notes", "label": "Чтение и конспект"},
+            {"code": "mixed_practice", "label": "Смешанная практика по нескольким типам задач"},
+            {"code": "other", "label": "Другое"},
+        ],
+        "taxonomy": public_taxonomy(),
+    }
+
+
+@router.post("/my-study-sessions")
+async def create_my_study_session(data: StudySessionIn, user: dict = Depends(require_student)):
+    if not topic_is_valid(data.subject, data.topic_code):
+        raise HTTPException(422, "Тема не относится к выбранному предмету")
+    if data.studied_on > now().date():
+        raise HTTPException(422, "Дата занятия не может быть в будущем")
+    pool = await get_pool()
+    row = await pool.fetchrow("""INSERT INTO ent_study_sessions
+        (student_id,subject,topic_code,method,active_minutes,studied_on,material)
+        VALUES($1,$2,$3,$4,$5,$6,$7)
+        RETURNING id,subject,topic_code,method,active_minutes,studied_on,material,created_at""",
+        user["id"], data.subject, data.topic_code, data.method, data.active_minutes,
+        data.studied_on, data.material.strip())
+    return {**dict(row), "followups": []}
+
+
+@router.post("/my-study-sessions/{session_id}/follow-ups")
+async def create_my_study_followup(session_id: int, data: StudyFollowupIn,
+                                   user: dict = Depends(require_student)):
+    if data.correct_count > data.question_count:
+        raise HTTPException(422, "Число правильных ответов не может превышать число заданий")
+    if data.recorded_on > now().date():
+        raise HTTPException(422, "Дата проверки не может быть в будущем")
+    pool = await get_pool()
+    async with pool.acquire() as conn, conn.transaction():
+        studied_on = await conn.fetchval("""SELECT studied_on FROM ent_study_sessions
+            WHERE id=$1 AND student_id=$2""", session_id, user["id"])
+        if studied_on is None:
+            raise HTTPException(404, "Занятие не найдено")
+        if data.recorded_on < studied_on:
+            raise HTTPException(422, "Дата проверки не может быть раньше даты занятия")
+        row = await conn.fetchrow("""INSERT INTO ent_study_followups
+            (session_id,question_count,correct_count,unseen_questions,recorded_on)
+            VALUES($1,$2,$3,$4,$5)
+            RETURNING id,session_id,question_count,correct_count,unseen_questions,recorded_on,created_at""",
+            session_id, data.question_count, data.correct_count,
+            data.unseen_questions, data.recorded_on)
+    return dict(row)
+
+
+@router.get("/my-official-results")
+async def get_my_official_results(user: dict = Depends(require_student)):
+    pool = await get_pool()
+    consent = await pool.fetchrow("""SELECT id,consent_version,collection_confirmed,collection_withdrawn_at,
+        research_opt_in,research_withdrawn_at,consented_at,terms_snapshot
+        FROM ent_research_consents WHERE student_id=$1
+        ORDER BY consented_at DESC,id DESC LIMIT 1""", user["id"])
+    results = await pool.fetch("""SELECT id,sitting_date,mathematics_score,informatics_score,
+        source,created_at,updated_at FROM ent_official_results
+        WHERE student_id=$1 ORDER BY sitting_date DESC,id DESC""", user["id"])
+    return {
+        "consent_settings": ent_research_consent_settings(),
+        "data_subject_name": user["full_name"],
+        "consent": dict(consent) if consent else None,
+        "results": [dict(row) for row in results],
+    }
+
+
+@router.post("/my-research-consent")
+async def create_my_research_consent(data: ResearchConsentIn, user: dict = Depends(require_student)):
+    settings = ent_research_consent_settings()
+    if not settings["consent_ready"]:
+        raise HTTPException(503, "Сбор результатов отключён: оператор должен настроить подтверждённые условия согласия и ключ обезличивания.")
+    if data.research_opt_in and not settings["ready"]:
+        raise HTTPException(503, "Согласие на исследование сейчас нельзя принять: сначала настройте ключ псевдонимизации.")
+    if not data.collection_confirmed:
+        raise HTTPException(422, "Подтвердите согласие на запись результата для личной аналитики")
+    representative_name = data.representative_name.strip()
+    if data.acting_as == "legal_representative" and not representative_name:
+        raise HTTPException(422, "Укажите имя законного представителя")
+    if data.acting_as == "student" and representative_name:
+        raise HTTPException(422, "Имя представителя указывается только при согласии законного представителя")
+
+    terms_snapshot = {
+        "operator_name": settings["operator_name"],
+        "operator_bin": settings["operator_bin"],
+        "data_subject_name": user["full_name"],
+        "consenting_person_name": representative_name or user["full_name"],
+        "consenting_person_role": data.acting_as,
+        "consent_valid_until": settings["consent_valid_until"],
+        "third_parties": settings["third_parties"],
+        "cross_border_transfer": settings["cross_border"],
+        "data_location": settings["data_location"],
+        "public_dissemination": False,
+        "data_collected": [
+            "Дата официального ЕНТ, балл по математике и балл по информатике",
+            "История полных пробников до даты ЕНТ: предметные баллы, ответы и набранные баллы по вопросам, темы, типы и уровни сложности, длительность",
+            "Зафиксированные периоды отсутствия во время пробника, используемые только для оценки активной длительности пробника",
+            "Записи занятий и последующие проверки по математике и информатике до даты ЕНТ",
+        ],
+        "self_analytics_purpose": "Показать результат и динамику самому ученику в его аккаунте.",
+        "research_purpose": "Если отдельно выбрано: сформировать псевдонимизированные признаки и целевые баллы для исследования точности прогноза ЕНТ.",
+        "research_opt_in": data.research_opt_in,
+        "consent_version": ENT_RESEARCH_CONSENT_VERSION,
+    }
+    pool = await get_pool()
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute("""UPDATE ent_research_consents SET research_withdrawn_at=now()
+            WHERE student_id=$1 AND research_opt_in AND research_withdrawn_at IS NULL""", user["id"])
+        consent_id = await conn.fetchval("""INSERT INTO ent_research_consents
+            (student_id,consent_version,collection_confirmed,research_opt_in,terms_snapshot)
+            VALUES($1,$2,TRUE,$3,$4::jsonb) RETURNING id""",
+            user["id"], ENT_RESEARCH_CONSENT_VERSION, data.research_opt_in,
+            json.dumps(terms_snapshot, ensure_ascii=False))
+    return {"ok": True, "consent_id": consent_id, "consented_at": now(), "terms_snapshot": terms_snapshot}
+
+
+@router.post("/my-official-results")
+async def save_my_official_result(data: OfficialResultIn, user: dict = Depends(require_student)):
+    settings = ent_research_consent_settings()
+    if not settings["consent_ready"]:
+        raise HTTPException(503, "Сбор результатов отключён до настройки оператором условий согласия.")
+    local_today = now().astimezone(KAZAKHSTAN_TIME).date()
+    if data.sitting_date > local_today:
+        raise HTTPException(422, "Дата официального ЕНТ не может быть в будущем")
+    pool = await get_pool()
+    async with pool.acquire() as conn, conn.transaction():
+        consent = await conn.fetchrow("""SELECT id,consent_version,terms_snapshot FROM ent_research_consents
+            WHERE student_id=$1 AND collection_confirmed AND collection_withdrawn_at IS NULL
+            ORDER BY consented_at DESC,id DESC LIMIT 1""", user["id"])
+        if not consent:
+            raise HTTPException(403, "Сначала подтвердите условия хранения результата в личной аналитике")
+        if consent["consent_version"] != ENT_RESEARCH_CONSENT_VERSION:
+            raise HTTPException(403, "Условия изменились. Подтвердите новую версию согласия")
+        consent_terms = decoded(consent["terms_snapshot"]) or {}
+        if consent_terms.get("consent_valid_until", "") < local_today.isoformat():
+            raise HTTPException(403, "Срок согласия истёк. Требуется новое подтверждение условий")
+        row = await conn.fetchrow("""INSERT INTO ent_official_results
+            (student_id,sitting_date,mathematics_score,informatics_score,collection_consent_id)
+            VALUES($1,$2,$3,$4,$5)
+            ON CONFLICT(student_id,sitting_date) DO UPDATE SET
+                mathematics_score=EXCLUDED.mathematics_score,
+                informatics_score=EXCLUDED.informatics_score,
+                collection_consent_id=EXCLUDED.collection_consent_id,
+                updated_at=now()
+            RETURNING id,sitting_date,mathematics_score,informatics_score,source,created_at,updated_at""",
+            user["id"], data.sitting_date, data.mathematics_score,
+            data.informatics_score, consent["id"])
+    return dict(row)
+
+
+@router.delete("/my-official-results/{result_id}")
+async def delete_my_official_result(result_id: int, user: dict = Depends(require_student)):
+    pool = await get_pool()
+    deleted = await pool.fetchval("""DELETE FROM ent_official_results
+        WHERE id=$1 AND student_id=$2 RETURNING id""", result_id, user["id"])
+    if deleted is None:
+        raise HTTPException(404, "Официальный результат не найден")
+    return {"ok": True}
+
+
+@router.post("/my-research-consent/withdraw")
+async def withdraw_my_research_consent(user: dict = Depends(require_student)):
+    pool = await get_pool()
+    count = await pool.execute("""UPDATE ent_research_consents SET research_withdrawn_at=now()
+        WHERE student_id=$1 AND research_opt_in AND research_withdrawn_at IS NULL""", user["id"])
+    return {"ok": True, "research_consent_withdrawn": count != "UPDATE 0"}
+
+
+@router.post("/my-official-results/withdraw-consent")
+async def withdraw_my_official_data_consent(user: dict = Depends(require_student)):
+    pool = await get_pool()
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute("""UPDATE ent_research_consents SET
+            collection_withdrawn_at=COALESCE(collection_withdrawn_at,now()),
+            research_withdrawn_at=CASE WHEN research_opt_in
+                THEN COALESCE(research_withdrawn_at,now()) ELSE research_withdrawn_at END
+            WHERE student_id=$1 AND collection_confirmed AND collection_withdrawn_at IS NULL""", user["id"])
+        deleted = await conn.fetchval("""WITH removed AS (
+            DELETE FROM ent_official_results WHERE student_id=$1 RETURNING id
+        ) SELECT COUNT(*)::int FROM removed""", user["id"])
+    return {"ok": True, "consent_withdrawn": True, "official_results_deleted": deleted}
+
+
+@router.get("/admin/diploma/dataset")
+async def get_diploma_training_dataset(user: dict = Depends(require_admin)):
+    """Return a pseudonymized feature dataset from actively opted-in official outcomes."""
+    settings = ent_research_consent_settings()
+    if not settings["ready"]:
+        raise HTTPException(503, "Исследовательская выгрузка отключена до настройки согласия и секретного ключа обезличивания.")
+    pool = await get_pool()
+    local_today = now().astimezone(KAZAKHSTAN_TIME).date().isoformat()
+    outcomes = await pool.fetch("""SELECT r.id,r.student_id,r.sitting_date,r.mathematics_score,
+        r.informatics_score,r.created_at,c.id AS consent_id
+        FROM ent_official_results r
+        JOIN LATERAL (
+            SELECT id,research_opt_in,research_withdrawn_at,terms_snapshot,consent_version FROM ent_research_consents
+            WHERE student_id=r.student_id ORDER BY consented_at DESC,id DESC LIMIT 1
+        ) c ON TRUE
+        WHERE c.research_opt_in AND c.research_withdrawn_at IS NULL
+          AND c.terms_snapshot->>'consent_valid_until'>=$1 AND c.consent_version=$2
+        ORDER BY r.sitting_date,r.id LIMIT 1001""", local_today, ENT_RESEARCH_CONSENT_VERSION)
+    capped = len(outcomes) > 1000
+    outcomes = outcomes[:1000]
+    student_ids = list({row["student_id"] for row in outcomes})
+    if not student_ids:
+        return {"feature_version": FEATURE_VERSION, "records": [], "official_sittings": 0,
+                "feature_rows": 0, "capped_at": 1000, "capped": False,
+                "synthetic_variants_excluded": True,
+                "label_source": "student_reported_unverified"}
+
+    attempts = await pool.fetch("""SELECT t.student_id,t.status,t.combination,t.started_at,t.deadline_at,
+        t.submitted_at,t.snapshot,t.responses,t.question_scores,t.scores_by_subject,
+        t.subject1_score,t.subject2_score,v.is_synthetic,
+        COALESCE((SELECT SUM(COALESCE(ap.duration_seconds,0)) FROM ent_absence_periods ap
+                  WHERE ap.attempt_id=t.id),0)::float AS absence_seconds
+        FROM ent_trial_attempts t JOIN ent_variants v ON v.id=t.variant_id
+        WHERE t.student_id=ANY($1::bigint[]) AND t.status='submitted'
+          AND t.combination='infmat' AND v.is_synthetic=FALSE
+        ORDER BY t.student_id,t.submitted_at,t.id""", student_ids)
+    sessions = await pool.fetch("""SELECT id,student_id,subject,topic_code,method,
+        active_minutes,studied_on FROM ent_study_sessions
+        WHERE student_id=ANY($1::bigint[]) ORDER BY student_id,studied_on,id""", student_ids)
+    followups = await pool.fetch("""SELECT f.id,f.session_id,f.question_count,f.correct_count,
+        f.unseen_questions,f.recorded_on,s.student_id
+        FROM ent_study_followups f JOIN ent_study_sessions s ON s.id=f.session_id
+        WHERE s.student_id=ANY($1::bigint[]) ORDER BY s.student_id,f.recorded_on,f.id""", student_ids)
+    attempts_by_student = {}
+    sessions_by_student = {}
+    followups_by_student = {}
+    for row in attempts:
+        attempts_by_student.setdefault(row["student_id"], []).append(row)
+    for row in sessions:
+        sessions_by_student.setdefault(row["student_id"], []).append(row)
+    for row in followups:
+        followups_by_student.setdefault(row["student_id"], []).append(row)
+
+    records = []
+    for row in outcomes:
+        outcome = dict(row)
+        sid = outcome["student_id"]
+        records.extend(build_official_result_features(
+            outcome,
+            attempts_by_student.get(sid, []),
+            sessions_by_student.get(sid, []),
+            followups_by_student.get(sid, []),
+            ENT_RESEARCH_PSEUDONYM_SECRET,
+        ))
+    return {
+        "feature_version": FEATURE_VERSION,
+        "records": records,
+        "official_sittings": len(outcomes),
+        "feature_rows": len(records),
+        "capped_at": 1000,
+        "capped": capped,
+        "synthetic_variants_excluded": True,
+        "label_source": "student_reported_unverified",
+        "identifier_note": "student_pseudonym is keyed and stable for repeated sittings; it remains pseudonymous data, not anonymous data.",
+    }
 
 
 @router.get("/attempts/{attempt_id}")

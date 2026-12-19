@@ -140,7 +140,7 @@ async def seed_full_ent(conn, admin_id):
         if existing:
             print(f"Variant exists, skipping: {title} -> {existing}")
             continue
-        variant_id = await conn.fetchval("INSERT INTO ent_variants(title,description,combination,exam_mode) VALUES($1,$2,'infmat','full') RETURNING id",
+        variant_id = await conn.fetchval("INSERT INTO ent_variants(title,description,combination,exam_mode,is_synthetic) VALUES($1,$2,'infmat','full',TRUE) RETURNING id",
                                          title, f"Пробный вариант {vidx} для проверки полного формата (infmat).")
         rules = variant_blueprint("infmat")
         # insert contexts

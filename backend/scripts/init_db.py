@@ -278,6 +278,7 @@ CREATE TABLE IF NOT EXISTS ent_variants (
     title TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
     combination TEXT NOT NULL DEFAULT 'infmat',
+    is_synthetic BOOLEAN NOT NULL DEFAULT FALSE,
     course_id BIGINT REFERENCES courses(id) ON DELETE CASCADE,
     created_by_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -466,6 +467,59 @@ ENT_MIGRATIONS = [
     )""",
     "CREATE INDEX IF NOT EXISTS idx_ent_absence_periods_attempt ON ent_absence_periods(attempt_id,started_at DESC)",
     "ALTER TABLE ent_trial_attempts ADD COLUMN IF NOT EXISTS question_scores JSONB",
+    "ALTER TABLE ent_questions ADD COLUMN IF NOT EXISTS topic_code TEXT",
+    "ALTER TABLE ent_variants ADD COLUMN IF NOT EXISTS is_synthetic BOOLEAN NOT NULL DEFAULT FALSE",
+    "UPDATE ent_variants SET is_synthetic=TRUE WHERE title='Демо ҰБТ — толық нұсқа' OR title LIKE 'Пробный ЕНТ — Вариант %'",
+    "CREATE INDEX IF NOT EXISTS idx_ent_questions_subject_topic ON ent_questions(subject,topic_code) WHERE topic_code IS NOT NULL",
+    """CREATE TABLE IF NOT EXISTS ent_study_sessions (
+        id BIGSERIAL PRIMARY KEY,
+        student_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        subject TEXT NOT NULL CHECK (subject IN ('mathematics','informatics')),
+        topic_code TEXT NOT NULL,
+        method TEXT NOT NULL CHECK (method IN ('retrieval_practice','spaced_practice','worked_examples','video_lesson','reading_notes','mixed_practice','other')),
+        active_minutes INTEGER NOT NULL CHECK (active_minutes BETWEEN 1 AND 600),
+        studied_on DATE NOT NULL DEFAULT CURRENT_DATE,
+        material TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_ent_study_sessions_student_date ON ent_study_sessions(student_id,studied_on DESC,id DESC)",
+    """CREATE TABLE IF NOT EXISTS ent_study_followups (
+        id BIGSERIAL PRIMARY KEY,
+        session_id BIGINT NOT NULL REFERENCES ent_study_sessions(id) ON DELETE CASCADE,
+        question_count INTEGER NOT NULL CHECK (question_count BETWEEN 1 AND 300),
+        correct_count INTEGER NOT NULL CHECK (correct_count BETWEEN 0 AND question_count),
+        unseen_questions BOOLEAN NOT NULL DEFAULT FALSE,
+        recorded_on DATE NOT NULL DEFAULT CURRENT_DATE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_ent_study_followups_session ON ent_study_followups(session_id,recorded_on,id)",
+    """CREATE TABLE IF NOT EXISTS ent_research_consents (
+        id BIGSERIAL PRIMARY KEY,
+        student_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        consent_version TEXT NOT NULL,
+        collection_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
+        collection_withdrawn_at TIMESTAMPTZ,
+        research_opt_in BOOLEAN NOT NULL DEFAULT FALSE,
+        consented_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        research_withdrawn_at TIMESTAMPTZ,
+        terms_snapshot JSONB NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )""",
+    "ALTER TABLE ent_research_consents ADD COLUMN IF NOT EXISTS collection_withdrawn_at TIMESTAMPTZ",
+    "CREATE INDEX IF NOT EXISTS idx_ent_research_consents_student ON ent_research_consents(student_id,consented_at DESC)",
+    """CREATE TABLE IF NOT EXISTS ent_official_results (
+        id BIGSERIAL PRIMARY KEY,
+        student_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        sitting_date DATE NOT NULL,
+        mathematics_score SMALLINT NOT NULL CHECK (mathematics_score BETWEEN 0 AND 50),
+        informatics_score SMALLINT NOT NULL CHECK (informatics_score BETWEEN 0 AND 50),
+        source TEXT NOT NULL DEFAULT 'student_reported' CHECK (source='student_reported'),
+        collection_consent_id BIGINT NOT NULL REFERENCES ent_research_consents(id) ON DELETE CASCADE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        UNIQUE(student_id,sitting_date)
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_ent_official_results_student_date ON ent_official_results(student_id,sitting_date DESC)",
 ]
 
 RELEASE_MIGRATIONS = [

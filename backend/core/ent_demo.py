@@ -17,8 +17,8 @@ async def seed_demo_ent(conn, admin_id):
     existing = await conn.fetchval("SELECT id FROM ent_variants WHERE title=$1", DEMO_TITLE)
     if existing:
         return existing
-    variant_id = await conn.fetchval("""INSERT INTO ent_variants(title,description,combination,exam_mode)
-        VALUES($1,$2,'infmat','full') RETURNING id""", DEMO_TITLE,
+    variant_id = await conn.fetchval("""INSERT INTO ent_variants(title,description,combination,exam_mode,is_synthetic)
+        VALUES($1,$2,'infmat','full',TRUE) RETURNING id""", DEMO_TITLE,
         "ЕНТ редакторы, контексттер, сәйкестендіру және бірнеше жауап форматтарын көрсетуге арналған толық 120 сұрақтық нұсқа.")
     rules = variant_blueprint("infmat")
     for subject, rule in rules.items():

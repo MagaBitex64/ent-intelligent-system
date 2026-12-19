@@ -18,6 +18,42 @@ CORS_ORIGINS = [value.strip() for value in os.environ.get('CORS_ORIGINS', 'http:
 MAX_USER_STORAGE_BYTES = int(os.environ.get('MAX_USER_STORAGE_BYTES', str(500 * 1024 * 1024)))
 MAX_USER_FILES = int(os.environ.get('MAX_USER_FILES', '200'))
 
+# UNT diploma cohort collection is intentionally disabled until the operator
+# configures the consent notice and the keyed pseudonymization secret.
+ENT_RESEARCH_OPERATOR_NAME = os.environ.get('ENT_RESEARCH_OPERATOR_NAME', '').strip()
+ENT_RESEARCH_OPERATOR_BIN = os.environ.get('ENT_RESEARCH_OPERATOR_BIN', '').strip()
+ENT_RESEARCH_CONSENT_VALID_UNTIL = os.environ.get('ENT_RESEARCH_CONSENT_VALID_UNTIL', '').strip()
+ENT_RESEARCH_DATA_LOCATION = os.environ.get('ENT_RESEARCH_DATA_LOCATION', '').strip()
+ENT_RESEARCH_THIRD_PARTIES = os.environ.get('ENT_RESEARCH_THIRD_PARTIES', '').strip()
+ENT_RESEARCH_CROSS_BORDER = os.environ.get('ENT_RESEARCH_CROSS_BORDER', '').strip()
+ENT_RESEARCH_PSEUDONYM_SECRET = os.environ.get('ENT_RESEARCH_PSEUDONYM_SECRET', '')
+ENT_RESEARCH_CONSENT_VERSION = os.environ.get('ENT_RESEARCH_CONSENT_VERSION', 'ent-research-consent-v1').strip()
+
+
+def ent_research_consent_settings():
+    from datetime import date
+    try:
+        consent_valid_until = date.fromisoformat(ENT_RESEARCH_CONSENT_VALID_UNTIL)
+    except ValueError:
+        consent_valid_until = None
+    consent_ready = all((ENT_RESEARCH_OPERATOR_NAME, ENT_RESEARCH_OPERATOR_BIN,
+                         consent_valid_until and consent_valid_until >= date.today(),
+                         ENT_RESEARCH_DATA_LOCATION, ENT_RESEARCH_THIRD_PARTIES,
+                         ENT_RESEARCH_CROSS_BORDER.lower() in ('yes', 'no')))
+    pseudonymization_ready = len(ENT_RESEARCH_PSEUDONYM_SECRET) >= 32
+    return {
+        'operator_name': ENT_RESEARCH_OPERATOR_NAME,
+        'operator_bin': ENT_RESEARCH_OPERATOR_BIN,
+        'consent_valid_until': consent_valid_until.isoformat() if consent_valid_until else '',
+        'data_location': ENT_RESEARCH_DATA_LOCATION,
+        'third_parties': ENT_RESEARCH_THIRD_PARTIES,
+        'cross_border': ENT_RESEARCH_CROSS_BORDER.lower(),
+        'consent_version': ENT_RESEARCH_CONSENT_VERSION,
+        'consent_ready': consent_ready,
+        'pseudonymization_ready': pseudonymization_ready,
+        'ready': consent_ready and pseudonymization_ready,
+    }
+
 
 def validate_production_config():
     if APP_ENV != 'production':

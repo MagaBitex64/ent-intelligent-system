@@ -4,6 +4,7 @@ pyjwt==2.15.1
 bcrypt==5.0.0
 python-multipart==0.0.32
 python-dotenv==1.2.4
+tzdata==2026.6
 python-docx==1.2.0
 httpx==0.28.1
 uvicorn[standard]==0.54.0
