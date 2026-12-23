@@ -149,7 +149,8 @@ and large-error rates are required quality gates.
 
 ### D1 — Topic analytics foundation
 
-Current status: **Implemented in the working tree; runtime verification pending**.
+Current status: **Implemented; unit tests passed. Database and UI verification
+remain pending**.
 
 Scope for this work item: taxonomy source, safe question-topic assignment,
 immutable snapshot support, student-only aggregate endpoint for completed full
@@ -175,9 +176,12 @@ Delivered:
   official-UNT score forecast. Historical attempts without recoverable
   per-question scoring or topic tags are not inferred.
 
-Verification: `git diff --check` completed without reported whitespace errors.
-No automated tests, build, or database migration were run in this work item;
-there is no local database available in this workspace.
+Verification: four topic-analytics unit tests passed. They cover taxonomy
+ordering and subject separation, partial points and tag coverage, missing
+history, and the latest-mock baseline. The aggregation was extracted into
+`backend/core/topic_analytics.py` so it can be tested independently of the
+HTTP route. Database integration, migration and UI verification remain
+pending. No live database was used.
 
 ### D3 — Official outcomes and consented collection
 
