@@ -56,14 +56,14 @@ Status values: `Implemented`, `In progress`, `Blocked on data`, `Planned`.
 | --- | --- | --- |
 | D1 | Implemented | Add the official Mathematics/Informatics topic taxonomy, let authors tag questions, freeze topic tags into each new attempt snapshot, and expose a student's own topic-level results from completed full `infmat` mock attempts. Clearly report untagged coverage and sparse samples. |
 | D2 | Implemented | Add study-session records: subject/topic, active minutes, preparation method, material, task completion, and follow-up performance on new questions. Do not treat exam proctoring telemetry as study data. |
-| D3 | In progress | Add a privacy-preserving record of the student's official Mathematics and Informatics UNT scores and sitting date. Obtain an approved, consented/anonymized cohort linking pre-exam history to those labels. |
+| D3 | In progress | Official-score collection is implemented. An approved, consented cohort linking pre-exam history to those labels is still required. |
 | D4 | Implemented | Define leakage-safe features at a prediction cutoff and construct comparable mock-form features using topic, format, A/B/C level, partial points, recency, score trend, test completeness and time management. Exclude seed/demo results from training. |
-| D5 | Blocked on data | Train and compare (a) latest complete mock and recent-score baselines, (b) regularized regression on topic and trend features, and (c) a suitable mastery/IRT candidate only if item exposure and fit support it. Select only by future-outcome validation, never by model complexity. |
-| D6 | Planned | Calibrate score intervals from held-out residuals. Output Math 0–50, Informatics 0–50 and their sum 0–100, with sample coverage and uncertainty. Track MAE, RMSE, signed bias, large-error frequency, interval coverage and interval width. |
-| D7 | Planned | Produce explainable strengths/gaps and readiness relative to a selected target. Distinguish profile-subject readiness from admission guarantees, which may depend on other subjects and program thresholds. |
-| D8 | Planned | Compare study methods and estimate score gain per active study hour by topic. Start with evidence-informed hypotheses such as retrieval practice and distributed practice, then test locally on parallel/unseen questions; do not present correlation as causal effect. |
-| D9 | Planned | Allocate the available preparation time to topics/methods with the greatest validated expected profile-score gain per hour. Recommend mock frequency from calibration uncertainty and topic coverage, then re-evaluate after each new attempt. |
-| D10 | Planned | Add student dashboard, authorization checks, sparse-data handling, auditability, monitoring for calibration drift and diploma documentation with measured results and limitations. |
+| D5 | In progress | Training and comparison of latest-mock, recent-score and ridge models are implemented. Real outcome validation and any mastery/IRT comparison remain pending. |
+| D6 | In progress | Residual interval calibration, subject and profile intervals, and evaluation metrics are implemented. Real coverage and error rates remain unmeasured. |
+| D7 | In progress | The dashboard shows observed strengths and gaps and compares the profile interval with a selected target when available. No calibrated pass probability or admission guarantee is provided. |
+| D8 | In progress | Show observed follow-up accuracy by method and descriptive change per active hour when two checks exist. Validated causal gains in official points remain unavailable. |
+| D9 | In progress | Allocate a supplied time budget to observed weak topics or diagnostic topics. Gain-based optimization and calibrated mock frequency require evidence. |
+| D10 | In progress | Add the preparation dashboard, sparse-data states and an offline later-cohort monitoring report. Operational validation and real-data documentation remain pending. |
 
 ## Data contract
 
@@ -286,4 +286,19 @@ scores, their sum, and the observed score ranges from up to the latest three
 full mocks. This is not a learned or officially calibrated model. D5 remains
 blocked for model selection and performance claims until time-ordered,
 consented official-score labels are available.
+
+### D5-D10 implementation update
+
+The training and evaluation pipeline, point-in-time inference, interval
+calibration, preparation dashboard, descriptive method comparisons and
+time-budgeted topic plan are implemented. See
+[`diploma-forecast-runbook.md`](diploma-forecast-runbook.md) for the workflow,
+assumptions and limitations. No real cohort was available and no model was
+trained on official outcomes. The application falls back to the latest mock
+when no compatible model is configured.
+
+Verification: six forecast and planning unit tests passed using synthetic
+fixtures. The frontend TypeScript check and production build passed. Database
+integration and end-to-end deployment remain unverified. D8 and D9 do not establish causal
+gains or an optimal schedule.
 

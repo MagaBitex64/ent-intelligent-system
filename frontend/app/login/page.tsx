@@ -64,8 +64,8 @@ export default function LoginPage() {
       <div className={styles.shell}>
         <section className={styles.introduction} aria-labelledby="login-introduction">
           <div className={styles.brand}>
-            <Image src="/logo.jpg" alt="FENOMEN" width={90} height={90} priority />
-            <div><strong>FENOMEN</strong><span>School</span></div>
+            <Image src="/logo.jpg" alt="LMS" width={90} height={90} priority />
+            <div><strong>LMS</strong><span>Оқу платформасы</span></div>
           </div>
           <p className={styles.eyebrow}>БІЛІМ ӘРҚАШАН ЖАҢА<br />МҮМКІНДІКТЕРГЕ АПАРАДЫ</p>
           <h2 id="login-introduction">Өзіңіздің<br />оқу жолыңызды<br />бастауға <span>кірісіңіз</span></h2>
@@ -78,8 +78,8 @@ export default function LoginPage() {
         </section>
         <section className={styles.card} aria-labelledby="login-title">
           <div className={styles.formBrand}>
-            <Image src="/logo.jpg" alt="FENOMEN" width={76} height={76} priority />
-            <strong>FENOMEN School</strong>
+            <Image src="/logo.jpg" alt="LMS" width={76} height={76} priority />
+            <strong>LMS</strong>
           </div>
           <header className={styles.welcome}>
             <h1 id="login-title">{t('loginWelcome')}</h1>

@@ -44,9 +44,9 @@ export default function ForgotPasswordPage() {
           <div className="p-8 sm:p-10">
             <div className="mb-8 flex flex-col items-center">
               <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary-soft">
-                <Image src="/logo.jpg" alt="FENOMEN" width={80} height={80} className="h-14 w-14 object-contain" priority />
+                <Image src="/logo.jpg" alt="LMS" width={80} height={80} className="h-14 w-14 object-contain" priority />
               </div>
-              <p className="text-xl font-semibold text-foreground">FENOMEN School</p>
+              <p className="text-xl font-semibold text-foreground">LMS</p>
             </div>
 
             {message ? (

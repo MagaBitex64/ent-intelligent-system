@@ -56,14 +56,13 @@ def _trend(values):
     return round(sum((x - x_bar) * (y - y_bar) for x, y in zip(xs, values)) / denominator, 6)
 
 
-def build_official_result_features(outcome, attempts, study_sessions, followups, secret: str):
-    """Build two subject-target rows using only events before the sitting date.
+def build_subject_features(sitting_date, attempts, study_sessions, followups):
+    """Build subject features using only events before the exclusive cutoff date.
 
     Inputs are already restricted to the consenting student in the caller.
     Synthetic variants, incomplete-mode attempts, and attempts on/after the
     official sitting's local date are excluded again here defensively.
     """
-    sitting_date = outcome["sitting_date"]
     cutoff_at = datetime.combine(sitting_date, time.min, tzinfo=KAZAKHSTAN_TIME)
     mock_history = {"mathematics": [], "informatics": []}
     for raw_attempt in attempts:
@@ -160,7 +159,7 @@ def build_official_result_features(outcome, attempts, study_sessions, followups,
             followups_by_session.setdefault(session_id, []).append(followup)
 
     rows = []
-    for subject, target_field in (("mathematics", "mathematics_score"), ("informatics", "informatics_score")):
+    for subject in ("mathematics", "informatics"):
         history = sorted(mock_history[subject], key=lambda item: item["submitted_at"])
         latest = history[-1] if history else None
         recent = history[-3:]
@@ -219,13 +218,25 @@ def build_official_result_features(outcome, attempts, study_sessions, followups,
             features[f"unseen_followup_accuracy_topic_{topic_code}_last_30d"] = _ratio(topic_correct, topic_total)
             features[f"unseen_followup_question_count_topic_{topic_code}_last_30d"] = topic_total
 
-        rows.append({
+        rows.append({"subject": subject, "features": features})
+    return rows
+
+
+def build_official_result_features(outcome, attempts, study_sessions, followups, secret: str):
+    """Attach outcome labels to point-in-time features for research export."""
+    sitting_date = outcome["sitting_date"]
+    cutoff_at = datetime.combine(sitting_date, time.min, tzinfo=KAZAKHSTAN_TIME)
+    pseudonym = student_pseudonym(int(outcome["student_id"]), secret)
+    targets = {"mathematics": "mathematics_score", "informatics": "informatics_score"}
+    return [
+        {
             "feature_version": FEATURE_VERSION,
-            "student_pseudonym": student_pseudonym(int(outcome["student_id"]), secret),
+            "student_pseudonym": pseudonym,
             "sitting_date": sitting_date.isoformat(),
             "feature_cutoff_at": cutoff_at.isoformat(),
-            "subject": subject,
-            "target_score": int(outcome[target_field]),
-            "features": features,
-        })
-    return rows
+            "subject": row["subject"],
+            "target_score": int(outcome[targets[row["subject"]]]),
+            "features": row["features"],
+        }
+        for row in build_subject_features(sitting_date, attempts, study_sessions, followups)
+    ]

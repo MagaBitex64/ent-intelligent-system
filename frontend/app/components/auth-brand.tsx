@@ -28,7 +28,7 @@ export function AuthBrand() {
             <GraduationCap size={24} />
           </div>
           <div>
-            <p className="text-lg font-semibold text-white">Fenomen School</p>
+            <p className="text-lg font-semibold text-white">LMS</p>
             <p className="text-sm text-sidebar-muted">{t('platformLabel')}</p>
           </div>
         </div>

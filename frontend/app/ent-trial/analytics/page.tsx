@@ -6,6 +6,7 @@ import { ArrowLeft, BarChart3 } from 'lucide-react'
 
 import { fetcher } from '@/lib/api'
 import { Button, Card, EmptyState, ErrorState, PageHeader, ProgressBar, Spinner } from '@/components/ui'
+import { PreparationPanel } from './preparation-panel'
 
 type TopicResult = {
   code: string
@@ -59,6 +60,7 @@ export default function EntTopicAnalyticsPage() {
       actions={<div className="flex flex-wrap gap-2"><Button asChild variant="secondary"><Link href="/ent-trial"><ArrowLeft size={16} />К пробникам</Link></Button><Button asChild variant="secondary"><Link href="/ent-trial/study-log">Журнал подготовки</Link></Button><Button asChild><Link href="/ent-trial/official-results">Официальные результаты</Link></Button></div>}
     />
     {error ? <ErrorState message={error.message || 'Не удалось загрузить аналитику.'} /> : !data ? null : <>
+      <PreparationPanel />
       <Card className="space-y-2 border-primary/20 bg-primary-soft/30 p-5">
         <div className="flex flex-wrap items-center gap-2 text-sm font-semibold"><BarChart3 size={17} />{data.completed_full_attempts} завершённых полных пробников</div>
         <p className="text-sm text-muted">{data.interpretation}</p>

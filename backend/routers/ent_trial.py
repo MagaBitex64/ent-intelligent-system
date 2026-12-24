@@ -9,6 +9,9 @@ from pydantic import BaseModel, Field
 from core.access import ensure_course_owner
 from core.config import ENT_RESEARCH_CONSENT_VERSION, ENT_RESEARCH_PSEUDONYM_SECRET, ent_research_consent_settings
 from core.ent_dataset import FEATURE_VERSION, KAZAKHSTAN_TIME, build_official_result_features
+from core.ent_dataset import build_subject_features
+from core.ent_forecast import forecast_subjects, load_forecast_artifact
+from core.ent_preparation import build_preparation_plan
 from core.db import get_pool
 from core.ent_review import answer_review
 from core.topic_analytics import build_topic_analytics
@@ -1056,6 +1059,40 @@ async def get_my_topic_analytics(user: dict = Depends(require_student)):
         ORDER BY submitted_at,id""", user["id"])
 
     return build_topic_analytics(rows)
+
+
+@router.get("/my-preparation-plan")
+async def get_my_preparation_plan(
+    available_minutes: int = Query(default=60, ge=15, le=240),
+    target: int | None = Query(default=None, ge=0, le=100),
+    user: dict = Depends(require_student),
+):
+    """Current profile estimate and a time-budgeted study plan."""
+    pool = await get_pool()
+    today = now().astimezone(KAZAKHSTAN_TIME).date()
+    cutoff = today + dt.timedelta(days=1)
+    attempts = await pool.fetch("""SELECT t.status,t.combination,t.started_at,t.deadline_at,
+        t.submitted_at,t.snapshot,t.responses,t.question_scores,t.scores_by_subject,
+        t.subject1_score,t.subject2_score,v.is_synthetic,
+        COALESCE((SELECT SUM(COALESCE(ap.duration_seconds,0)) FROM ent_absence_periods ap
+                  WHERE ap.attempt_id=t.id),0)::float AS absence_seconds
+        FROM ent_trial_attempts t JOIN ent_variants v ON v.id=t.variant_id
+        WHERE t.student_id=$1 AND t.status='submitted' AND t.combination='infmat'
+          AND v.is_synthetic=FALSE AND t.submitted_at<=now()
+        ORDER BY t.submitted_at,t.id""", user["id"])
+    sessions = await pool.fetch("""SELECT id,subject,topic_code,method,active_minutes,studied_on
+        FROM ent_study_sessions WHERE student_id=$1 AND studied_on<=$2""", user["id"], today)
+    followups = await pool.fetch("""SELECT f.session_id,f.question_count,f.correct_count,
+        f.unseen_questions,f.recorded_on FROM ent_study_followups f
+        JOIN ent_study_sessions s ON s.id=f.session_id
+        WHERE s.student_id=$1 AND f.recorded_on<=$2""", user["id"], today)
+    features = build_subject_features(cutoff, attempts, sessions, followups)
+    artifact, model_status = load_forecast_artifact()
+    forecast = forecast_subjects(features, artifact)
+    plan = build_preparation_plan(features, sessions, followups, cutoff, available_minutes, forecast, target)
+    return {"as_of": today.isoformat(), "model_status": model_status,
+            "forecast": forecast, "plan": plan,
+            "label_source": "student_reported_unverified"}
 
 
 @router.get("/my-study-sessions")

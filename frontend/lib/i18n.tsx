@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, type ReactNode } from 'react'
 
 const dictionaries = {
   kz: {
-    appName: 'Fenomen School',
+    appName: 'LMS',
     platformLabel: 'Оқу платформасы',
     authHeroTitle: 'Оқыту мен оқуға қажет құралдардың бәрі бір жерде.',
     authHeroText: 'Курстар, сабақтар, тесттер, тапсырмалар және бағалау жүйесі жинақы әрі ыңғайлы оқу тәжірибесіне арналған.',
@@ -212,7 +212,7 @@ const dictionaries = {
     signIn: 'Жүйеге кіру',
     signingIn: 'Кіру орындалуда...',
     supportText: 'Кіру кезінде мәселе туындады ма? Қолдау қызметіне хабарласыңыз',
-    copyright: '© 2026 FENOMEN School. Барлық құқықтар қорғалған.',
+    copyright: '© 2026 LMS. Барлық құқықтар қорғалған.',
     emailRequired: 'Электрондық поштаңызды енгізіңіз',
     emailInvalid: 'Электрондық пошта форматы дұрыс емес',
     passwordRequired: 'Құпиясөзіңізді енгізіңіз',

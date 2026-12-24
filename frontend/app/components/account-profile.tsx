@@ -44,7 +44,7 @@ export default function AccountProfile({ settings = false }: { settings?: boolea
   const joined = new Date(user.created_at)
   const joinedText = Number.isNaN(joined.getTime()) ? '—' : joined.toLocaleDateString('kk-KZ')
   return <div className={styles.page}>
-    <header className={styles.heading}><div><p>FENOMEN АККАУНТЫ</p><h1>{settings ? 'Аккаунт баптаулары' : 'Менің профилім'}</h1><span>{settings ? 'Жеке ақпаратыңызды және аккаунт параметрлерін басқарыңыз.' : 'Аккаунтыңызға қатысты жеке ақпарат.'}</span></div>{!settings && <Button asChild variant="secondary"><Link href="/settings"><Settings size={17} />Аккаунт баптаулары</Link></Button>}</header>
+    <header className={styles.heading}><div><p>LMS АККАУНТЫ</p><h1>{settings ? 'Аккаунт баптаулары' : 'Менің профилім'}</h1><span>{settings ? 'Жеке ақпаратыңызды және аккаунт параметрлерін басқарыңыз.' : 'Аккаунтыңызға қатысты жеке ақпарат.'}</span></div>{!settings && <Button asChild variant="secondary"><Link href="/settings"><Settings size={17} />Аккаунт баптаулары</Link></Button>}</header>
     <div className={styles.layout}>
       <Card className={styles.identity}>
         <div className={styles.identityTop}><Avatar name={user.full_name} size="lg" className={styles.avatar} /><h2>{user.full_name}</h2><Badge tone="primary">{t(user.role)}</Badge><p>{user.email}</p></div>

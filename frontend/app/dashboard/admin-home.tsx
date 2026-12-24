@@ -58,7 +58,7 @@ export function AdminDashboardHome({ firstName, stats, statsLoading, statsError,
         <h1 id="admin-welcome">Қош келдіңіз{firstName ? `, ${firstName}` : ''}!</h1>
         <p>Мектебіңіздің жұмысы туралы негізгі көрсеткіштер<br className={styles.desktopBreak} /> мен соңғы жаңалықтар осы жерде.</p>
       </div>
-      <div className={styles.motto}><span className={`${styles.icon} ${styles.blue}`}><LibraryBig size={23} aria-hidden="true" /></span><div><p>Білімді ұрпақ —<br />жарқын болашақтың кепілі.</p><small>FENOMEN SCHOOL</small></div></div>
+      <div className={styles.motto}><span className={`${styles.icon} ${styles.blue}`}><LibraryBig size={23} aria-hidden="true" /></span><div><p>Білімді ұрпақ —<br />жарқын болашақтың кепілі.</p><small>LMS</small></div></div>
     </section>
 
     <section aria-label="Платформа көрсеткіштері" aria-busy={statsLoading}>

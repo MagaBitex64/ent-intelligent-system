@@ -106,7 +106,7 @@ function AuthedShell({ children }: { children: ReactNode }) {
         <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary-soft flex-shrink-0 overflow-hidden">
           <Image
             src="/logo.jpg"
-            alt="FENOMEN"
+            alt="LMS"
             width={52}
             height={52}
             className="w-full h-full object-cover"
@@ -114,7 +114,7 @@ function AuthedShell({ children }: { children: ReactNode }) {
           />
         </div>
         <div className="flex flex-col gap-0.5">
-          <p className="text-sm font-bold text-sidebar-foreground">FENOMEN</p>
+          <p className="text-sm font-bold text-sidebar-foreground">LMS</p>
           <p className="text-xs text-sidebar-muted">{t('platformLabel')}</p>
         </div>
       </Link>
